@@ -1,0 +1,89 @@
+--- a/raop_handlers.h
++++ b/raop_handlers.h
+@@ -268,5 +268,5 @@
+     char pin[6] = { '\0' };
+     snprintf(pin, 5, "%04u", pin_4);
+-    if (raop->callbacks.display_pin) {
++    if (raop->use_pin && raop->callbacks.display_pin) {
+          raop->callbacks.display_pin(raop->callbacks.cls, pin);
+     }
+@@ -643,34 +643,4 @@
+         const char *password = raop->callbacks.passwd(raop->callbacks.cls, &len);
+         // len = -1 means use a random password for this connection; len = 0 means no password
+-        if (len == -1 && raop->random_pw && raop->auth_fail_count >= MAX_PW_ATTEMPTS) {
+-            // change random_pw after MAX_PW_ATTEMPTS  failed authentication attempts
+-            logger_log(raop->logger, LOGGER_INFO, "Too many authentication failures: generate new random password");
+-            free(raop->random_pw);
+-            raop->random_pw = NULL;
+-        }
+-        if (len == -1 && !raop->random_pw) {
+-            // get and store 4 random digits
+-            int pin_4  = random_pin();
+-            if (pin_4 < 0) {
+-                logger_log(raop->logger, LOGGER_ERR, "Failed to generate random pin");
+-                pin_4 = 1234;
+-            }
+-            if ((raop->random_pw =  (char *) calloc(pin_len + 1 + 18, sizeof(char)))) {
+-                char *pin = raop->random_pw;
+-                snprintf(pin, pin_len + 1, "%04u", pin_4 % 10000);
+-                pin[pin_len] = '\0';
+-                snprintf(pin + pin_len + 1, 18, "%s", deviceID);
+-            } else {
+-                logger_log(raop->logger, LOGGER_ERR, "Failed to allocate raop->random_pw");
+-            }
+-            raop->auth_fail_count = 0;
+-        }
+-        if (len == -1 && !authorization && raop->random_pw) {
+-            if (raop->callbacks.display_pin) {
+-                raop->callbacks.display_pin(raop->callbacks.cls, raop->random_pw);
+-            }
+-            logger_log(raop->logger, LOGGER_INFO, "*** CLIENT MUST NOW ENTER PIN = \"%s\" AS AIRPLAY PASSWORD", raop->random_pw);
+-            raop->auth_fail_count++;
+-        }
+         if (len && !conn->authenticated) {
+             if (len == -1) {
+@@ -678,6 +648,5 @@
+             }
+             char nonce_string[33] = { '\0' };
+-            //bool stale = false;  //not implemented
+-            if (len && authorization) {
++            if (password && authorization && raop->nonce) {
+                 const char *nonce = strstr(authorization, "nonce=\"");
+                 nonce = nonce ? nonce + strlen("nonce=\"") : NULL;
+@@ -690,10 +659,8 @@
+                 const char *method = http_request_get_method(request);
+                 conn->authenticated = pairing_digest_verify(method, authorization, password);
+-                if (!conn->authenticated) {
+-                    // if random_pw is used, the auth_fail_count will be the number of times it is displayed after creation
+-                    if (len != -1) {
+-                        raop->auth_fail_count++;
+-                    }
+-                    logger_log(raop->logger, LOGGER_INFO, "*** authentication failure: count = %u", raop->auth_fail_count);
++                // macOS can request several challenges for one password prompt.
++                // Only a wrong response to the current challenge consumes an attempt.
++                if (!conn->authenticated && !strcmp(nonce_string, raop->nonce)) {
++                    raop->auth_fail_count++;
+                 }
+                 if (conn->authenticated) {
+@@ -716,4 +683,21 @@
+             }
+             if (!conn->authenticated) {
++                // Publish a new code only when issuing a challenge, never during verification.
++                if (len == -1 && (!raop->random_pw || raop->auth_fail_count >= MAX_PW_ATTEMPTS)) {
++                    free(raop->random_pw);
++                    raop->random_pw = NULL;
++                    int pin = random_pin();
++                    if (pin < 0 || !(raop->random_pw = calloc(pin_len + 1 + 18, 1))) {
++                        logger_log(raop->logger, LOGGER_ERR, "Could not create AirPlay code");
++                        http_response_init(response, "RTSP/1.0", 500, "Internal Server Error");
++                        return false;
++                    }
++                    snprintf(raop->random_pw, pin_len + 1, "%04d", pin);
++                    snprintf(raop->random_pw + pin_len + 1, 18, "%s", deviceID);
++                    raop->auth_fail_count = 0;
++                    if (raop->callbacks.display_pin) {
++                        raop->callbacks.display_pin(raop->callbacks.cls, raop->random_pw);
++                    }
++                }
+                 /* create a nonce */
+                 const char *url = http_request_get_url(request);

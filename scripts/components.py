@@ -23,7 +23,7 @@ if sha256(plist.read_bytes()).hexdigest() != "66fa17a29270cb25ceaf189430ea38037c
 with ZipFile(runtime / "Components.zip", "w", ZIP_DEFLATED) as sources:
     for module in ("receiver", "input"):
         for path in sorted((Path("src") / module).glob("*")):
-            if path.suffix in (".c", ".sh", ".cs", ".csproj"):
+            if path.suffix in (".c", ".sh", ".cs", ".csproj", ".patch"):
                 sources.write(path)
     for filename, name in (("ux.tar.gz", "UxPlay"), ("ble.tgz", "windows-ble-hid"), ("plist.tgz", "libplist")):
         sources.write(cache / filename, name + ".tar.gz")

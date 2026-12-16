@@ -19,6 +19,7 @@ revision=90adc43ffe041434cc14a4591c9758771b1c2da1
 download ux.tar.gz "https://codeload.github.com/FDH2/UxPlay/tar.gz/$revision" 84997df330f76f90ee278f7c7575fe0d5ca02eaf7d9fb1f5a8e32ad484da02da
 mkdir -p "$cache/ux"
 tar -xzf "$cache/ux.tar.gz" -C "$cache/ux" --strip-components=1 "UxPlay-$revision/lib"
+patch -d "$lib" -p1 -f -F 0 < src/receiver/uxplay-auth.patch
 
 if [ "$(uname -s)" = Darwin ]; then
     download toolchain.tar.xz https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-macos-universal.tar.xz b4351e7d29b9b0a706802a29e9006b0c617e06608d8d781d521d463c783bf46c
