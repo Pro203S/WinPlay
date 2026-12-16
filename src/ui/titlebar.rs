@@ -31,24 +31,33 @@ pub(crate) fn install(window: &Window) {
     assert_ne!(installed, 0, "Could not install WinPlay title bar");
 }
 
-fn is_caption(x: i32, y: i32, dpi: u32) -> bool {
+fn is_caption(hit: u32, x: i32, y: i32, dpi: u32) -> bool {
+    // GPUI marks the first few rows of the visible bar as HTTOP. Keep the
+    // resize corners but let Windows drag from the very top edge too.
+    if hit != HTCLIENT {
+        return hit == HTTOP;
+    }
     let scale = SCALE * dpi as f32 / 96.;
     let inside = |position: i32, start: f32, length: f32| ((start * scale).round() as i32..((start + length) * scale).round() as i32).contains(&position);
     let on_button = inside(y, (HEIGHT - DIAMETER) / 2., DIAMETER) && (0..3).any(|index| inside(x, LEFT + index as f32 * (DIAMETER + GAP), DIAMETER));
     inside(y, 0., HEIGHT) && !on_button
 }
 
-// GPUI uses the last mouse move for WindowControlArea. Hit-test the current Windows
-// message instead, leaving resize edges and fullscreen input to the original handler.
+// GPUI's WindowControlArea uses the previous mouse move. Test the current message
+// coordinates so a press on the title is draggable even before the first move.
 unsafe extern "system" fn hit_test(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, id: usize, _: usize) -> LRESULT {
     unsafe {
+        // Let Windows start its move loop before GPUI can consume the press.
+        if matches!(message, WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK) && wparam == HTCAPTION as WPARAM {
+            return DefWindowProcW(hwnd, message, wparam, lparam);
+        }
         if message == WM_NCDESTROY {
             RemoveWindowSubclass(hwnd, Some(hit_test), id);
         }
         let result = DefSubclassProc(hwnd, message, wparam, lparam);
-        if message == WM_NCHITTEST && result == HTCLIENT as LRESULT && GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_THICKFRAME != 0 {
+        if message == WM_NCHITTEST && GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_THICKFRAME != 0 {
             let mut position = POINT { x: lparam as i16 as i32, y: (lparam >> 16) as i16 as i32 };
-            if ScreenToClient(hwnd, &mut position) != 0 && is_caption(position.x, position.y, GetDpiForWindow(hwnd)) {
+            if ScreenToClient(hwnd, &mut position) != 0 && is_caption(result as u32, position.x, position.y, GetDpiForWindow(hwnd)) {
                 return HTCAPTION as LRESULT;
             }
         }
@@ -58,19 +67,29 @@ unsafe extern "system" fn hit_test(hwnd: HWND, message: u32, wparam: WPARAM, lpa
 
 #[cfg(test)]
 mod tests {
-    use super::is_caption;
+    use super::{HTCLIENT, HTTOP, HTTOPLEFT, HTTOPRIGHT, is_caption};
+
+    #[test]
+    fn top_edge_drags_while_corners_still_resize() {
+        for y in -1..=4 {
+            assert!(is_caption(HTTOP, 280, y, 96));
+            assert!(!is_caption(HTTOPLEFT, 0, y, 96));
+            assert!(!is_caption(HTTOPRIGHT, 557, y, 96));
+        }
+    }
 
     #[test]
     fn caption_excludes_controls_and_content_at_different_dpi() {
         for dpi in [96, 120, 144, 192] {
             let physical = |value: f32| (value * dpi as f32 / 96.).round() as i32;
             for x in [20., 44., 68.] {
-                assert!(!is_caption(physical(x), physical(20.), dpi));
-                assert!(is_caption(physical(x), physical(34.), dpi));
+                assert!(!is_caption(HTCLIENT, physical(x), physical(20.), dpi));
+                assert!(is_caption(HTCLIENT, physical(x), physical(34.), dpi));
             }
             for x in [5., 32., 55., 80., 280., 548.] {
-                assert!(is_caption(physical(x), physical(20.), dpi));
-                assert!(!is_caption(physical(x), physical(40.), dpi));
+                assert!(is_caption(HTCLIENT, physical(x), 0, dpi));
+                assert!(is_caption(HTCLIENT, physical(x), physical(20.), dpi));
+                assert!(!is_caption(HTCLIENT, physical(x), physical(40.), dpi));
             }
         }
     }
