@@ -1,8 +1,9 @@
-# dependencies (bun install)
+# Previous Electron build directories
 node_modules
+out
 
 # output
-out
+target
 dist
 *.tgz
 
