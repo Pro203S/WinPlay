@@ -59,7 +59,7 @@ fn instructions() -> Div {
 
 impl WinPlay {
     fn lobby(&self, cx: &mut Context<Self>) -> Div {
-        let text = column(0.).child("Open Screen Mirroring then,").child(format!("select “{}”", self.settings.name));
+        let text = column(0.).child("Open Screen Mirroring,").child(format!("then select “{}”", self.settings.name));
         let settings = Feedback::opacity(div().id("settings").size(scaled(20.)).child(icon("settings", 20., 20.)), 0.7).on_click(cx.listener(|app, _, window, cx| app.edit(window, cx)));
         column(10.).child(icon("screens", 28., 28.)).child(text).child(settings)
     }
