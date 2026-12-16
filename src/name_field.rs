@@ -1,3 +1,4 @@
+use crate::ui::scaled;
 use gpui::{prelude::*, *};
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
@@ -114,15 +115,15 @@ impl NameField {
         window.handle_input(&self.focus, ElementInputHandler::new(bounds, cx.entity()), cx);
         let style = window.text_style();
         let run = TextRun { len: self.text.len(), font: style.font(), color: style.color, background_color: None, underline: None, strikethrough: None };
-        let line = window.text_system().shape_line(self.text.clone().into(), px(12.), &[run], None);
+        let line = window.text_system().shape_line(self.text.clone().into(), scaled(12.), &[run], None);
         let caret = line.x_for_index(self.cursor);
-        self.origin = bounds.left() - (caret - bounds.size.width + px(1.)).max(px(0.));
+        self.origin = bounds.left() - (caret - bounds.size.width + scaled(1.)).max(px(0.));
         if self.focus.is_focused(window) {
             let range = self.selection();
             let left = self.origin + line.x_for_index(range.start);
             let right = self.origin + line.x_for_index(range.end);
             let color = if range.is_empty() { rgb(0xffffff) } else { rgb(0x4269a7) };
-            window.paint_quad(fill(Bounds::new(point(left, bounds.top()), size((right - left).max(px(1.)), bounds.size.height)), color));
+            window.paint_quad(fill(Bounds::new(point(left, bounds.top()), size((right - left).max(scaled(1.)), bounds.size.height)), color));
         }
         let _ = line.paint(point(self.origin, bounds.top()), bounds.size.height, window, cx);
         self.line = Some(line);
@@ -133,7 +134,7 @@ impl Render for NameField {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let field = cx.entity();
         let text = canvas(|_, _, _| (), move |bounds, _, window, cx| field.update(cx, |input, cx| input.paint(bounds, window, cx))).size_full();
-        div().track_focus(&self.focus).cursor(CursorStyle::IBeam).w_full().h(px(27.)).px(px(13.)).py(px(6.)).bg(rgb(0x3c3c3c)).rounded(px(5.))
+        div().track_focus(&self.focus).cursor(CursorStyle::IBeam).w_full().h(scaled(27.)).px(scaled(13.)).py(scaled(6.)).bg(rgb(0x3c3c3c)).rounded(scaled(5.))
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(MouseButton::Left, cx.listener(|field, event: &MouseDownEvent, window, cx| {
                 field.focus.focus(window);

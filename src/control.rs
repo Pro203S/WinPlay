@@ -23,7 +23,7 @@ enum Notice {
     InputError,
 }
 
-#[derive(Default, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub enum Mode {
     #[default]
     Off,

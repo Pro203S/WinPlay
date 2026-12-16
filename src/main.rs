@@ -42,6 +42,7 @@ struct WinPlay {
 
 impl WinPlay {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        ui::titlebar::install(window);
         let focus = cx.focus_handle();
         focus.focus(window);
         cx.observe_window_activation(window, |app, window, cx| {
@@ -300,7 +301,7 @@ fn main() {
     Application::new().with_assets(ui::Icons).run(|cx| {
         cx.text_system().add_fonts(vec![Cow::Borrowed(include_bytes!("../PretendardVariable.ttf"))]).expect("Could not load Pretendard Variable");
         cx.on_window_closed(|cx| cx.quit()).detach();
-        let dimensions = size(px(446.), px(288.));
+        let dimensions = size(ui::scaled(446.).round(), ui::scaled(288.).round());
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, dimensions, cx))),
             window_min_size: Some(dimensions),
