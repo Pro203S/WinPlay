@@ -1,16 +1,16 @@
 #![windows_subsystem = "windows"]
 
-mod control;
 mod name_field;
 mod receiver;
 mod settings;
+mod startup;
+mod tray;
 mod ui;
 
-use control::{Control, Mode};
 use gpui::{prelude::*, *};
 use name_field::NameField;
 use receiver::{Event, Phase, Picture, Receiver};
-use settings::{Mapping, Settings};
+use settings::Settings;
 use std::borrow::Cow;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::{Foundation::*, System::Threading::CreateMutexW, UI::WindowsAndMessaging::*};
@@ -20,6 +20,9 @@ struct Form {
     field: Entity<NameField>,
     size: String,
     expanded: bool,
+    startup: bool,
+    initial_startup: bool,
+    tray: bool,
     error: &'static str,
 }
 
@@ -34,23 +37,24 @@ struct WinPlay {
     port: u16,
     device: String,
     picture: Option<Picture>,
-    control: Control,
+    menu: bool,
     frames: u32,
     fps: u32,
     last_sample: Instant,
 }
 
 impl WinPlay {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(window: &mut Window, login: bool, cx: &mut Context<Self>) -> Self {
         ui::titlebar::install(window);
         let focus = cx.focus_handle();
         focus.focus(window);
-        cx.observe_window_activation(window, |app, window, cx| {
-            if !window.is_window_active() && app.control.selected.is_some() {
-                app.control.stop();
-                cx.notify();
+        let mut settings = Settings::load();
+        if settings.tray {
+            settings.tray = tray::enable(window);
+            if settings.tray && login {
+                unsafe { ShowWindowAsync(ui::titlebar::hwnd(window), SW_HIDE); }
             }
-        }).detach();
+        }
         let mut receiver = Receiver::default();
         receiver.restart();
         cx.spawn_in(window, async move |view, cx| {
@@ -63,7 +67,7 @@ impl WinPlay {
         }).detach();
         Self {
             focus,
-            settings: Settings::load(),
+            settings,
             form: None,
             help: None,
             receiver,
@@ -72,7 +76,7 @@ impl WinPlay {
             port: 0,
             device: String::new(),
             picture: None,
-            control: Control::default(),
+            menu: false,
             frames: 0,
             fps: 0,
             last_sample: Instant::now(),
@@ -86,12 +90,9 @@ impl WinPlay {
             _ => None,
         };
         if phase != Phase::Live {
-            self.control.stop();
+            self.menu = false;
             if let Some(previous) = self.picture.take() {
                 let _ = window.drop_image(previous.image);
-            }
-            if window.is_fullscreen() {
-                window.toggle_fullscreen();
             }
         }
         if phase == Phase::Starting {
@@ -102,6 +103,9 @@ impl WinPlay {
             self.form = None;
             self.help = None;
             self.focus.focus(window);
+        }
+        if matches!(phase, Phase::Pairing(_) | Phase::Error(_)) || (phase == Phase::Live && self.phase != Phase::Paused) {
+            tray::show_if_hidden(window);
         }
         self.phase = phase;
     }
@@ -137,10 +141,6 @@ impl WinPlay {
                         self.fps = 0;
                     }
                     if let Some(previous) = self.picture.replace(frame) {
-                        let current = self.picture.as_ref().unwrap();
-                        if (previous.width, previous.height) != (current.width, current.height) && self.control.selected.is_some() {
-                            self.control.stop();
-                        }
                         let _ = window.drop_image(previous.image);
                     }
                     self.frames += 1;
@@ -154,18 +154,17 @@ impl WinPlay {
             }
             cx.notify();
         }
-        if self.control.poll() {
-            if self.control.mode == Mode::Preview {
-                self.control.mapping = self.settings.calibration.get(&self.calibration_key()).copied().unwrap_or_default();
-            }
-            cx.notify();
+        // GPUI can only leave fullscreen once the tray window is visible again.
+        if self.phase != Phase::Live && window.is_fullscreen() && tray::is_visible(window) {
+            window.toggle_fullscreen();
         }
         self.phase == Phase::Live
     }
 
     fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let field = cx.new(|cx| NameField::new(self.settings.name.clone(), cx));
-        self.form = Some(Form { field, size: self.settings.size.clone(), expanded: false, error: "" });
+        let startup = startup::enabled().unwrap_or(false);
+        self.form = Some(Form { field, size: self.settings.size.clone(), expanded: false, startup, initial_startup: startup, tray: self.settings.tray, error: "" });
         self.focus.focus(window);
         cx.notify();
     }
@@ -178,51 +177,51 @@ impl WinPlay {
             form.error = "Use letters, numbers, spaces or _()- within 48 bytes.";
             return;
         }
-        if self.settings.name == name && self.settings.size == form.size {
-            self.form = None;
-            self.focus.focus(window);
+        let restart = self.settings.name != name || self.settings.size != form.size;
+        let next = Settings { name, size: form.size.clone(), tray: form.tray, ..self.settings.clone() };
+        let enabling_tray = next.tray && !self.settings.tray;
+        if enabling_tray && !tray::enable(window) {
+            form.error = "Could not add the system tray icon.";
             return;
         }
-        let next = Settings { name, size: form.size.clone(), ..self.settings.clone() };
-        if next.save().is_err() {
+        let changed = restart || next.tray != self.settings.tray;
+        if changed && next.save().is_err() {
+            if enabling_tray {
+                tray::disable(ui::titlebar::hwnd(window));
+            }
             form.error = "Could not save settings.";
             return;
         }
-        self.settings = next;
-        self.restart(window, cx);
-    }
-
-    fn calibration_key(&self) -> String {
-        let host = self.control.selected.as_ref().map(|host| &host.name);
-        let dimensions = self.picture.as_ref().map(|picture| (picture.width, picture.height));
-        serde_json::to_string(&(&self.device, host, dimensions)).unwrap()
-    }
-
-    fn calibrate_next(&mut self) {
-        if let Some(first) = self.control.first {
-            if let Some(mapping) = Mapping::fit(first, self.control.cursor) {
-                self.save_mapping(mapping);
-            } else {
-                self.control.calibrate();
-                self.control.message = "Invalid points. Align the first target again.";
+        if form.initial_startup != form.startup && startup::set(form.startup).is_err() {
+            if enabling_tray {
+                tray::disable(ui::titlebar::hwnd(window));
             }
-        } else {
-            self.control.first = Some(self.control.cursor);
-            self.control.adjust([0.88; 2]);
+            if changed {
+                let _ = self.settings.save();
+            }
+            form.error = "Could not update Windows startup.";
+            return;
+        }
+        if self.settings.tray && !next.tray {
+            tray::disable(ui::titlebar::hwnd(window));
+        }
+        self.settings = next;
+        self.form = None;
+        self.focus.focus(window);
+        if restart {
+            self.restart(window, cx);
         }
     }
 
-    fn save_mapping(&mut self, mapping: Mapping) {
-        self.control.mapping = mapping;
-        self.control.mode = Mode::Preview;
-        self.settings.calibration.insert(self.calibration_key(), mapping);
-        self.control.message = if self.settings.save().is_ok() { "" } else { "Calibration applies to this session only." };
+    fn toggle_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = false;
+        window.toggle_fullscreen();
+        cx.notify();
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
-        let modifiers = event.keystroke.modifiers;
-        if event.is_held && self.control.mode != Mode::Calibrating {
+        if event.is_held {
             return;
         }
         if let Some(form) = &mut self.form {
@@ -239,36 +238,18 @@ impl WinPlay {
         } else if key == "escape" {
             if self.help.is_some() {
                 self.help = None;
-            } else if self.control.mode == Mode::Calibrating {
-                self.control.mode = Mode::Preview;
-                self.control.message = "";
-            } else if self.control.mode != Mode::Off {
-                self.control.stop();
+            } else if self.menu {
+                self.menu = false;
             } else if window.is_fullscreen() {
                 window.toggle_fullscreen();
             } else if matches!(self.phase, Phase::Pairing(_) | Phase::Connecting | Phase::Paused) {
                 self.restart(window, cx);
             }
         } else if key == "f11" && self.phase == Phase::Live {
-            window.toggle_fullscreen();
-        } else if self.control.mode == Mode::Direct {
-            self.control.key(key, modifiers, true);
-            cx.stop_propagation();
-            return;
-        } else if self.control.mode == Mode::Calibrating {
-            let [x, y] = self.control.cursor;
-            let step = if modifiers.shift { 0.01 } else { 0.0005 };
-            match key {
-                "left" => self.control.adjust([x - step, y]),
-                "right" => self.control.adjust([x + step, y]),
-                "up" => self.control.adjust([x, y - step]),
-                "down" => self.control.adjust([x, y + step]),
-                "enter" if !event.is_held => self.calibrate_next(),
-                _ => return,
-            }
-        } else if self.help.is_none() && self.phase == Phase::Live && self.control.mode == Mode::Off && (key == "menu" || (modifiers.shift && key == "f10")) {
-            self.control.mode = Mode::Menu;
-        } else if key == "f1" && self.control.mode == Mode::Off {
+            self.toggle_fullscreen(window, cx);
+        } else if self.help.is_none() && self.phase == Phase::Live && (key == "menu" || (event.keystroke.modifiers.shift && key == "f10")) {
+            self.menu = true;
+        } else if key == "f1" && !self.menu {
             if self.help.take().is_none() {
                 let interfaces = if_addrs::get_if_addrs().unwrap_or_default();
                 let addresses = interfaces.iter().map(|interface| interface.ip()).filter(|ip| ip.is_ipv4() && !ip.is_loopback()).map(|ip| ip.to_string()).collect::<Vec<_>>();
@@ -283,32 +264,33 @@ impl WinPlay {
 }
 
 fn main() {
+    let login = std::env::args_os().skip(1).any(|arg| arg == "--startup");
     // Keep the named handle open for the life of this process.
     unsafe {
         let lock = CreateMutexW(std::ptr::null(), 0, w!("Local\\WinPlay.Receiver"));
         if !lock.is_null() && GetLastError() == ERROR_ALREADY_EXISTS {
             let window = FindWindowW(w!("Zed::Window"), w!("WinPlay"));
-            if !window.is_null() {
-                if IsIconic(window) != 0 {
-                    ShowWindow(window, SW_RESTORE);
-                }
-                SetForegroundWindow(window);
+            if !login && !window.is_null() {
+                tray::activate_existing(window);
             }
             return;
         }
     }
 
-    Application::new().with_assets(ui::Icons).run(|cx| {
+    Application::new().with_assets(ui::Icons).run(move |cx| {
         cx.text_system().add_fonts(vec![Cow::Borrowed(include_bytes!("../PretendardVariable.ttf"))]).expect("Could not load Pretendard Variable");
         cx.on_window_closed(|cx| cx.quit()).detach();
         let dimensions = size(ui::scaled(446.).round(), ui::scaled(288.).round());
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, dimensions, cx))),
             window_min_size: Some(dimensions),
+            focus: !login,
             titlebar: Some(TitlebarOptions { title: Some("WinPlay".into()), appears_transparent: true, ..Default::default() }),
             ..Default::default()
         };
-        cx.open_window(options, |window, cx| cx.new(|cx| WinPlay::new(window, cx))).expect("Could not open WinPlay");
-        cx.activate(true);
+        cx.open_window(options, |window, cx| cx.new(|cx| WinPlay::new(window, login, cx))).expect("Could not open WinPlay");
+        if !login {
+            cx.activate(true);
+        }
     });
 }

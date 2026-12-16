@@ -43,6 +43,15 @@ impl Transition {
     }
 }
 
+pub(super) fn switch_progress(key: &'static str, enabled: bool, window: &mut Window, cx: &mut App) -> f32 {
+    let target = if enabled { 1. } else { 0. };
+    let state = window.use_keyed_state(key, cx, |_, _| Transition::new(target));
+    state.update(cx, |transition, _| {
+        transition.set(target, Instant::now());
+        transition.draw(window)
+    })
+}
+
 // Keep a closing popup visible until its opacity reaches zero.
 pub(super) fn reveal<T: Copy + PartialEq + 'static>(key: &'static str, visible: Option<T>, window: &mut Window, cx: &mut App) -> Option<(T, f32)> {
     let state = window.use_keyed_state(key, cx, |_, _| (None, Transition::new(0.)));

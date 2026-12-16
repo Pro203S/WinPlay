@@ -1,4 +1,5 @@
 use super::{SCALE, motion::Feedback, scaled};
+use crate::{WinPlay, receiver::Phase};
 use gpui::{prelude::*, *};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::ScreenToClient, UI::{HiDpi::GetDpiForWindow, Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass}, WindowsAndMessaging::*}};
@@ -8,18 +9,22 @@ const LEFT: f32 = 10.;
 const DIAMETER: f32 = 12.;
 const GAP: f32 = 7.;
 
-pub(super) fn bar() -> Div {
+pub(super) fn bar(cx: &mut Context<WinPlay>) -> Div {
     let dot = |id, color| Feedback::opacity(div().id(id).size(scaled(DIAMETER)).rounded_full().bg(rgb(color)), 0.78);
     div().flex().items_center().w_full().h(scaled(HEIGHT)).flex_none().pl(scaled(LEFT)).gap(scaled(GAP))
-        .child(dot("close", 0xff3535).on_click(|_, window, _| window.remove_window()))
-        .child(dot("minimize", 0xffcc00).on_click(|_, window, _| window.minimize_window()))
-        .child(dot("maximize", 0x77ff00).on_click(|_, window, _| {
-            let action = if window.is_maximized() { SW_RESTORE } else { SW_MAXIMIZE };
-            unsafe { ShowWindowAsync(hwnd(window), action); }
-        }))
+        .child(dot("close", 0xff3535).on_click(|_, window, _| unsafe { PostMessageW(hwnd(window), WM_CLOSE, 0, 0); }))
+        .child(dot("minimize", 0xffcc00).on_click(|_, window, _| unsafe { PostMessageW(hwnd(window), WM_SYSCOMMAND, SC_MINIMIZE as WPARAM, 0); }))
+        .child(dot("maximize", 0x77ff00).on_click(cx.listener(|app, _, window, cx| {
+            if app.phase == Phase::Live {
+                app.toggle_fullscreen(window, cx);
+            } else {
+                let action = if window.is_maximized() { SW_RESTORE } else { SW_MAXIMIZE };
+                unsafe { ShowWindowAsync(hwnd(window), action); }
+            }
+        })))
 }
 
-fn hwnd(window: &Window) -> HWND {
+pub(crate) fn hwnd(window: &Window) -> HWND {
     let RawWindowHandle::Win32(handle) = HasWindowHandle::window_handle(window).expect("WinPlay window handle").as_raw() else {
         unreachable!("WinPlay requires a Win32 window");
     };

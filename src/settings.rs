@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, env, fs, io, path::PathBuf};
+use std::{env, fs, io, path::PathBuf};
 
 pub const SIZES: [&str; 3] = ["1280x720", "1920x1080", "2560x1440"];
 
@@ -9,42 +9,7 @@ pub struct Settings {
     pub size: String,
     pub id: String,
     #[serde(default)]
-    pub calibration: BTreeMap<String, Mapping>,
-}
-
-#[derive(Clone, Copy, Serialize, Deserialize)]
-pub struct Mapping {
-    pub min: [f32; 2],
-    pub max: [f32; 2],
-}
-
-impl Default for Mapping {
-    fn default() -> Self {
-        Self { min: [0.; 2], max: [1.; 2] }
-    }
-}
-
-impl Mapping {
-    pub fn fit(first: [f32; 2], last: [f32; 2]) -> Option<Self> {
-        let mut result = Self::default();
-        for axis in 0..2 {
-            let span = (last[axis] - first[axis]) / 0.76;
-            let min = first[axis] - 0.12 * span;
-            if span < 0.05 || min < -0.03 || min + span > 1.03 {
-                return None;
-            }
-            result.min[axis] = min;
-            result.max[axis] = min + span;
-        }
-        Some(result)
-    }
-
-    pub fn map(&self, point: [f32; 2]) -> [u16; 2] {
-        std::array::from_fn(|axis| {
-            let value = self.min[axis] + point[axis] * (self.max[axis] - self.min[axis]);
-            (value.clamp(0., 1.) * 32767.).round() as u16
-        })
-    }
+    pub tray: bool,
 }
 
 fn directory() -> PathBuf {
@@ -68,7 +33,7 @@ impl Settings {
         }
         let [a, b, c, d, e] = rand::random::<[u8; 5]>();
         let id = format!("02:{a:02X}:{b:02X}:{c:02X}:{d:02X}:{e:02X}");
-        let value = Self { name: "Windows".into(), size: SIZES[1].into(), id, calibration: BTreeMap::new() };
+        let value = Self { name: "Windows".into(), size: SIZES[1].into(), id, tray: false };
         let _ = value.save();
         value
     }
@@ -95,9 +60,13 @@ mod tests {
     }
 
     #[test]
-    fn calibration_uses_both_anchors() {
-        let map = Mapping::fit([0.12, 0.12], [0.88, 0.88]).unwrap();
-        assert_eq!(map.map([0., 1.]), [0, 32767]);
-        assert!(Mapping::fit([0.9, 0.8], [0.2, 0.1]).is_none());
+    fn older_settings_default_to_normal_close() {
+        let old = r#"{"name":"Mac","size":"1920x1080","id":"02:00:00:00:00:01","calibration":{}}"#;
+        let mut settings: Settings = serde_json::from_str(old).unwrap();
+        assert!(!settings.tray);
+        settings.tray = true;
+        let saved: Settings = serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
+        assert!(saved.tray);
+        assert_eq!(saved.id, settings.id);
     }
 }

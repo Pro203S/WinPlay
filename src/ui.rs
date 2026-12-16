@@ -1,7 +1,7 @@
 mod motion;
 pub(crate) mod titlebar;
 
-use crate::{Form, WinPlay, control::Mode, receiver::{Phase, Picture}, settings::{Mapping, SIZES}};
+use crate::{Form, WinPlay, receiver::{Phase, Picture}, settings::SIZES};
 use gpui::{prelude::*, *};
 use motion::{Feedback, fade_in, reveal};
 use std::borrow::Cow;
@@ -53,6 +53,14 @@ fn label(value: &'static str) -> Div {
     div().text_size(scaled(10.)).line_height(scaled(12.)).h(scaled(12.)).child(value)
 }
 
+fn switch(label: &'static str, progress: f32) -> Feedback {
+    let color = rgb(0x474747).blend(Rgba { a: progress, ..rgb(0x77ff00) });
+    let knob = div().absolute().left(scaled(2. + progress * 12.)).top(scaled(2.)).size(scaled(12.)).rounded_full().bg(white());
+    let track = div().relative().w(scaled(28.)).h(scaled(16.)).rounded_full().bg(color).child(knob);
+    let row = div().id(label).flex().items_center().justify_between().w(scaled(188.)).h(scaled(18.)).child(label).child(track);
+    Feedback::opacity(row, 0.82)
+}
+
 fn instructions() -> Div {
     column(8.).w(scaled(368.)).px(scaled(10.)).py(scaled(12.)).rounded(scaled(8.)).bg(rgba(0x181818f5)).text_center()
 }
@@ -83,12 +91,27 @@ impl WinPlay {
             cx.notify();
         }));
         let row = || div().flex().flex_col().gap(scaled(3.)).w(scaled(188.));
-        let mut body = column(12.).relative()
+        let startup = switch("Start with Windows", motion::switch_progress("startup", form.startup, window, cx)).on_click(cx.listener(|app, _, window, cx| {
+            if let Some(form) = &mut app.form {
+                form.startup = !form.startup;
+            }
+            app.focus.focus(window);
+            cx.notify();
+        }));
+        let tray = switch("Keep in system tray", motion::switch_progress("tray", form.tray, window, cx)).on_click(cx.listener(|app, _, window, cx| {
+            if let Some(form) = &mut app.form {
+                form.tray = !form.tray;
+            }
+            app.focus.focus(window);
+            cx.notify();
+        }));
+        let mut body = column(10.).relative()
             .child(row().child(label("Resolution:")).child(selector))
             .child(row().child(label("Name:")).child(form.field.clone()))
+            .child(startup).child(tray)
             .child(button("OK").w(scaled(29.)).on_click(cx.listener(|app, _, window, cx| app.save(window, cx))));
         if !form.error.is_empty() {
-            body = body.child(fade_in(div().absolute().top(scaled(140.)).w(scaled(346.)).text_center().text_color(rgb(0xff9595)).child(form.error), form.error));
+            body = body.child(fade_in(div().absolute().top(scaled(191.)).w(scaled(346.)).text_center().text_color(rgb(0xff9595)).child(form.error), form.error));
         }
         if let Some(((), opacity)) = reveal("resolution-menu", expanded.then_some(()), window, cx) {
             let choices = SIZES.iter().enumerate().map(|(index, &resolution)| {
@@ -124,7 +147,7 @@ impl WinPlay {
             cx.notify();
         })));
         instructions().child("Connect both devices to the same network.").child(format!("In Control Center → Screen Mirroring, select “{}”.", self.settings.name))
-            .child("Right-click the video for Bluetooth controls.").child("F11 toggles full screen. Esc releases input.")
+            .child("Press F11 or double-click the video for full screen.").child("Press Esc to exit full screen.")
             .child(format!("{addresses}   ·   AirPlay TCP {}", self.port)).child(buttons)
     }
 
@@ -157,40 +180,18 @@ impl WinPlay {
         let scale = (available.width / frame.width as f32).min(available.height / frame.height as f32);
         let dimensions = size(scale * frame.width as f32, scale * frame.height as f32);
         let origin = point((available.width - dimensions.width) / 2., (available.height - dimensions.height) / 2.);
-        let bounds = Bounds::new(point(origin.x, origin.y + top), dimensions);
         let mut stage = div().relative().size_full()
             .child(img(frame.image.clone()).absolute().left(origin.x).top(origin.y).w(dimensions.width).h(dimensions.height))
-            .on_any_mouse_down(cx.listener(move |app, event: &MouseDownEvent, window, cx| {
-                if app.control.mode == Mode::Off {
-                    if event.button == MouseButton::Right {
-                        app.control.mode = Mode::Menu;
-                        cx.notify();
-                    } else if event.button == MouseButton::Left && event.click_count == 2 {
+            .on_any_mouse_down(cx.listener(|app, event: &MouseDownEvent, window, cx| {
+                if event.button == MouseButton::Right {
+                    app.menu = true;
+                } else if event.button == MouseButton::Left {
+                    if !app.menu && event.click_count == 2 {
                         window.toggle_fullscreen();
                     }
-                } else if window.is_window_active() && let Some(position) = normalized(bounds, event.position, false) {
-                    if app.control.mode == Mode::Calibrating {
-                        app.control.adjust(position);
-                        cx.notify();
-                    } else {
-                        app.control.button(position, event.button, true);
-                    }
+                    app.menu = false;
                 }
-            }))
-            .capture_any_mouse_up(cx.listener(move |app, event: &MouseUpEvent, _, _| {
-                if let Some(position) = normalized(bounds, event.position, true) {
-                    app.control.button(position, event.button, false);
-                }
-            }))
-            .on_mouse_move(cx.listener(move |app, event: &MouseMoveEvent, window, _| {
-                if window.is_window_active() && let Some(position) = normalized(bounds, event.position, app.control.dragging()) {
-                    app.control.move_to(position);
-                }
-            }))
-            .on_scroll_wheel(cx.listener(move |app, event: &ScrollWheelEvent, _, _| {
-                if let Some(position) = normalized(bounds, event.position, false) {
-                    app.control.wheel(position, event.delta);
-                }
+                cx.notify();
             }));
         let action = if fullscreen { "back" } else { "stop" };
         let image = img(ImageSource::Resource(Resource::Embedded(action.into()))).size(scaled(25.));
@@ -203,111 +204,28 @@ impl WinPlay {
                     app.restart(window, cx);
                 }
             }));
-        let calibration = (self.control.mode == Mode::Calibrating).then_some(self.control.first.is_some());
-        if let Some((second, opacity)) = reveal("target", calibration, window, cx) {
-            let target = if second { 0.88 } else { 0.12 };
-            let marker = div().absolute().left(origin.x + dimensions.width * target - scaled(7.)).top(origin.y + dimensions.height * target - scaled(7.)).size(scaled(14.)).rounded_full().border(scaled(2.)).border_color(white()).bg(rgb(0x0080ff));
-            stage = stage.child(marker.opacity(opacity));
-        }
-        let mode = self.control.mode;
-        let visible = !matches!(mode, Mode::Off | Mode::Direct);
-        if let Some((shown, opacity)) = reveal("controls", visible.then_some(mode), window, cx) {
-            let panel = self.control_view(shown, frame, cx).relative().occlude().on_any_mouse_down(|_, _, cx| cx.stop_propagation());
-            let panel = panel.when(!visible, |panel| panel.child(div().absolute().inset_0().occlude()));
-            let overlay = column(0.).absolute().inset_0().opacity(opacity).child(panel);
-            stage = stage.child(overlay);
+        if let Some(((), opacity)) = reveal("video-menu", self.menu.then_some(()), window, cx) {
+            let toggle = button(if fullscreen { "Exit full screen" } else { "Full screen" }).on_click(cx.listener(|app, _, window, cx| app.toggle_fullscreen(window, cx)));
+            let cancel = button("Cancel").on_click(cx.listener(|app, _, _, cx| {
+                app.menu = false;
+                cx.notify();
+            }));
+            let details = format!("{}   ·   {} × {}   ·   {} fps", self.device, frame.width, frame.height, self.fps);
+            let panel = instructions().relative().occlude().on_any_mouse_down(|_, _, cx| cx.stop_propagation()).child(details).child(div().flex().gap(scaled(6.)).child(toggle).child(cancel));
+            let panel = panel.when(!self.menu, |panel| panel.child(div().absolute().inset_0().occlude()));
+            stage = stage.child(column(0.).absolute().inset_0().opacity(opacity).child(panel));
         }
         stage.child(Feedback::opacity(exit, 0.8))
     }
-
-    fn control_view(&self, mode: Mode, frame: &Picture, cx: &mut Context<Self>) -> Div {
-        let cancel = button("Cancel").on_click(cx.listener(|app, _, _, cx| {
-            app.control.stop();
-            cx.notify();
-        }));
-        let mut panel = instructions();
-        match mode {
-            Mode::Menu => {
-                let pair = button("Bluetooth input").on_click(cx.listener(|app, _, _, cx| {
-                    app.control.pair();
-                    cx.notify();
-                }));
-                let fullscreen = button("Toggle full screen").on_click(cx.listener(|app, _, window, cx| {
-                    app.control.stop();
-                    window.toggle_fullscreen();
-                    cx.notify();
-                }));
-                panel = panel.child(format!("{}   ·   {} × {}   ·   {} fps", self.device, frame.width, frame.height, self.fps)).child(div().flex().gap(scaled(6.)).child(pair).child(fullscreen).child(cancel));
-            }
-            Mode::Pairing => {
-                if self.control.pc.is_empty() {
-                    panel = panel.child("Starting Bluetooth…");
-                } else {
-                    panel = panel.child(fade_in(div().child(format!("On your Mac, pair with “{}” in Bluetooth settings.", self.control.pc)), "bluetooth-pairing"));
-                    if self.control.hosts.is_empty() {
-                        panel = panel.child(fade_in(div().child("Waiting for your Mac…"), "waiting-for-mac"));
-                    } else {
-                        let hosts = self.control.hosts.iter().cloned().enumerate().map(|(index, host)| {
-                            let row = div().id(("host", index)).w_full().h(scaled(25.)).rounded(scaled(5.)).py(scaled(5.)).child(host.name.clone());
-                            Feedback::gray(row, 0x3c, 0x60, 0x36).on_click(cx.listener(move |app, _, _, cx| {
-                                app.control.select(host.clone());
-                                cx.notify();
-                            }))
-                        });
-                        let list = div().id("hosts").w(scaled(188.)).max_h(scaled(100.)).overflow_y_scroll().children(hosts);
-                        panel = panel.child(fade_in(div().child(list), "bluetooth-hosts"));
-                    }
-                }
-                panel = panel.child(cancel);
-            }
-            Mode::Error => panel = panel.child("Check Bluetooth and LE peripheral support on this PC.").child(cancel),
-            Mode::Preview => {
-                let calibrate = button("Calibrate").on_click(cx.listener(|app, _, _, cx| {
-                    app.control.calibrate();
-                    cx.notify();
-                }));
-                let reset = button("Reset").on_click(cx.listener(|app, _, _, cx| {
-                    app.save_mapping(Mapping::default());
-                    cx.notify();
-                }));
-                let start = button("Enable input").on_click(cx.listener(|app, _, _, cx| {
-                    app.control.mode = Mode::Direct;
-                    cx.notify();
-                }));
-                panel = panel.child("Check pointer alignment. Press Esc to release control.").child(div().flex().gap(scaled(6.)).child(calibrate).child(reset).child(start).child(cancel));
-            }
-            Mode::Calibrating => {
-                let next = button(if self.control.first.is_none() { "Next" } else { "Save" }).on_click(cx.listener(|app, _, _, cx| {
-                    app.calibrate_next();
-                    cx.notify();
-                }));
-                panel = panel.child("Align the Mac pointer with the dot using the arrow keys.").child("Hold Shift for larger steps. Press Enter to confirm.").child(div().flex().gap(scaled(6.)).child(next).child(cancel));
-            }
-            _ => {}
-        }
-        if !self.control.message.is_empty() {
-            panel = panel.child(fade_in(div().child(self.control.message), self.control.message));
-        }
-        panel
-    }
-}
-
-fn normalized(bounds: Bounds<Pixels>, p: Point<Pixels>, capture: bool) -> Option<[f32; 2]> {
-    if bounds.size.width <= px(0.) || bounds.size.height <= px(0.) || (!capture && !bounds.contains(&p)) {
-        return None;
-    }
-    Some([((p.x - bounds.left()) / bounds.size.width).clamp(0., 1.), ((p.y - bounds.top()) / bounds.size.height).clamp(0., 1.)])
 }
 
 impl Render for WinPlay {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let root = div().size_full().flex().flex_col().bg(black()).overflow_hidden().font_family("Pretendard Variable").text_size(scaled(12.)).line_height(scaled(15.)).text_color(white())
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::key_down))
-            .on_key_up(cx.listener(|app, event: &KeyUpEvent, _, _| app.control.key(&event.keystroke.key, event.keystroke.modifiers, false)))
-            .on_modifiers_changed(cx.listener(|app, event: &ModifiersChangedEvent, _, _| app.control.key("", event.modifiers, false)));
+            .on_key_down(cx.listener(Self::key_down));
         let (screen, content) = self.content(window, cx);
         let body = column(0.).w_full().flex_1().min_h_0().child(content);
-        root.when(!window.is_fullscreen(), |root| root.rounded(scaled(5.)).child(fade_in(titlebar::bar(), "titlebar"))).child(fade_in(body, screen))
+        root.when(!window.is_fullscreen(), |root| root.rounded(scaled(5.)).child(fade_in(titlebar::bar(cx), "titlebar"))).child(fade_in(body, screen))
     }
 }
