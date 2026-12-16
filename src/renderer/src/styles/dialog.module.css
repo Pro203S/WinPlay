@@ -1,0 +1,108 @@
+.dialog {
+    width: min(422px, 88vw);
+    padding: 26px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--ink);
+    border-radius: 20px;
+    box-shadow: 0 28px 88px #182d5c2e;
+    max-height: 85vh;
+}
+.dialog::backdrop {
+    background: #1425443d;
+    backdrop-filter: blur(5px);
+}
+.dialog header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 22px;
+}
+.dialog header button {
+    margin-right: -8px;
+}
+.dialog h2 {
+    font-size: 21px;
+    font-weight: 650;
+    letter-spacing: -0.04em;
+}
+.dialog label {
+    display: grid;
+    gap: 9px;
+    margin-top: 18px;
+    font-size: 14px;
+    font-weight: 550;
+}
+.dialog input,
+.dialog select {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px;
+    width: 100%;
+    background: var(--surface);
+    font-size: 15px;
+    font-weight: 400;
+}
+.dialog p,
+.dialog li {
+    font-size: 14px;
+    line-height: 1.65;
+    color: var(--secondary);
+    margin: 12px 0;
+    overflow-wrap: anywhere;
+}
+.dialog ol {
+    padding-left: 20px;
+}
+.dialog li::marker {
+    color: var(--accent);
+    font-weight: 700;
+}
+.dialog b {
+    color: var(--ink);
+}
+.dialog p[role="alert"] {
+    color: var(--warning);
+}
+.dialog .primary {
+    margin-top: 12px;
+    background: var(--accent);
+    color: white;
+    width: 100%;
+    padding: 12px;
+}
+.dialog .primary:hover {
+    background: var(--accentHover);
+}
+.network,
+.hosts {
+    border-radius: var(--radius);
+    padding: 12px;
+    background: var(--surface);
+    font-size: 13px;
+    line-height: 1.75;
+}
+.network {
+    margin: 18px 0 6px;
+    user-select: text;
+    overflow-wrap: anywhere;
+}
+.hosts {
+    display: grid;
+    gap: 6px;
+}
+.hosts p {
+    margin: 0;
+}
+.hosts button {
+    justify-content: flex-start;
+    text-align: left;
+    overflow-wrap: anywhere;
+    color: var(--accent);
+}
+.hosts button svg {
+    flex-shrink: 0;
+}
+.hosts button svg:last-child {
+    margin-left: auto;
+}

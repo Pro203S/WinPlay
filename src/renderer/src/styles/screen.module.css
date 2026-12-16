@@ -1,0 +1,137 @@
+.surface {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: #090c11;
+    color: #eef3ff;
+}
+.stage {
+    display: grid;
+    place-items: center;
+    container-type: size;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+.frame {
+    position: relative;
+}
+.frame canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    outline: none;
+    touch-action: none;
+}
+.toolbar,
+.buttons,
+.inputStrip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.toolbar,
+.inputStrip {
+    background: #15191f;
+    justify-content: space-between;
+    padding: 9px 16px;
+    font-size: 13px;
+}
+.toolbar {
+    height: 52px;
+}
+.stats {
+    color: #b3bed2;
+    font-variant-numeric: tabular-nums;
+}
+.inputStrip {
+    min-height: 50px;
+    border-bottom: 1px solid #ffffff12;
+}
+.inputStrip span {
+    line-height: 1.45;
+    flex: 1;
+}
+.inputStrip i {
+    display: inline-block;
+    background: #5dd7a3;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 8px;
+}
+.surface button {
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.surface button:hover {
+    background: #ffffff1a;
+}
+.surface .action {
+    color: white;
+    background: var(--accent);
+}
+.surface .action:hover {
+    background: var(--accentHover);
+}
+.exit {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    opacity: 0;
+    background: #111b;
+    transition: opacity 140ms;
+}
+.exit:hover,
+.exit:focus-visible {
+    opacity: 1;
+}
+.calibration {
+    position: absolute;
+    inset: 0;
+    cursor: crosshair;
+    touch-action: none;
+}
+.marker {
+    position: absolute;
+    pointer-events: none;
+    width: 32px;
+    height: 32px;
+    border: 2px solid #fff;
+    box-shadow:
+        0 0 0 3px var(--accent),
+        0 0 12px #0009;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+}
+.marker::after {
+    content: "";
+    position: absolute;
+    inset: 12px;
+    border-radius: 50%;
+    background: var(--accent);
+    outline: 1px solid white;
+}
+.calibrationPanel {
+    position: absolute;
+    cursor: default;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(370px, 90vw);
+    background: #10151ef5;
+    box-shadow: 0 8px 32px #0006;
+    border: 1px solid #ffffff30;
+    border-radius: var(--radius);
+    padding: 18px;
+}
+.calibrationPanel p {
+    font-size: 14px;
+    color: #b8c4d8;
+    margin: 10px 0;
+    line-height: 1.5;
+}
+.calibrationPanel .buttons {
+    justify-content: flex-end;
+}
