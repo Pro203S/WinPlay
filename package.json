@@ -8,9 +8,9 @@
         "dev": "install-electron && electron-vite dev",
         "start": "install-electron && electron-vite preview",
         "build": "tsc --noEmit && electron-vite build",
-        "build:receiver": "bash src/receiver/build.sh",
-        "build:input": "bash src/input/build.sh",
-        "build:native": "bun run build:receiver && bun run build:input && python3 scripts/components.py",
+        "build:receiver": "bun scripts/build-native.mjs receiver",
+        "build:input": "bun scripts/build-native.mjs input",
+        "build:native": "bun scripts/build-native.mjs",
         "pack:win": "bun run build && node scripts/package.mjs",
         "dist:win": "bun run build:native && bun run pack:win",
         "format": "prettier --write src scripts electron.vite.config.ts tsconfig.json package.json"
