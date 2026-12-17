@@ -60,10 +60,42 @@ package() {
 package openssl-3.6.5-1 773e021ebad83f14b5c103db467411e8ff064663e1c7e7f730e2be72f4117064
 package libplist-2.7.0-4 665607c34dbf923ebb820d78b376db59de4d2d3874a45d70f24f51eb1d64f127
 
+ffmpeg="$cache/ffmpeg-8.1.2"
+download ffmpeg-8.1.2.tar.xz https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz 464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c
+if [ ! -f "$ffmpeg/configure" ]; then
+    tar -xf "$cache/ffmpeg-8.1.2.tar.xz" -C "$cache"
+fi
+
+make_tool=make
+if ! command -v "$make_tool" >/dev/null && [ -n "${windows_tar:-}" ]; then
+    download make-4.4.1-7.zst https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-make-4.4.1-7-any.pkg.tar.zst a8ffdb9a26f00276c809bf3e987068e3eb9fba588548e41fd9113b97ca6748a0
+    "$windows_tar" -xf "$cache/make-4.4.1-7.zst" -C "$cache" ucrt64/bin/mingw32-make.exe
+    make_tool="$deps/bin/mingw32-make.exe"
+fi
+(
+    cd "$ffmpeg"
+    cross_prefix=x86_64-w64-mingw32-
+    if [[ "$cc" == */* ]]; then
+        export PATH="$(dirname "$cc"):$PATH"
+    fi
+    host_options=()
+    if [ -n "${windows_tar:-}" ]; then
+        host_options=(--host-cc="$(basename "$cc")")
+    fi
+    if [ ! -f ffbuild/config.mak ]; then
+        echo "Configuring FFmpeg audio decoders..."
+        ./configure --enable-cross-compile --target-os=mingw32 --arch=x86_64 --cross-prefix="$cross_prefix" --cc="$(basename "$cc")" "${host_options[@]}" \
+            --disable-autodetect --disable-everything --disable-programs --disable-doc --disable-debug --disable-network --disable-x86asm \
+            --disable-avformat --disable-avdevice --disable-avfilter --disable-swscale --enable-static --disable-shared --enable-decoder=aac,alac
+    fi
+    "$make_tool" -s -j8 V=1 libavcodec/libavcodec.a libswresample/libswresample.a libavutil/libavutil.a
+)
+
 "$cc" -std=gnu11 -O2 -static -s -DNDEBUG -DNOHOLD -DLIBPLIST_STATIC -DPLIST_210 -DPLIST_230 \
     -DSTANDALONE -DTARGET_POSIX -D_REENTRANT -DOPENSSL_API_COMPAT=0x10101000L \
-    -I"$lib" -I"$lib/llhttp" -I"$lib/playfair" -I"$lib/fairplay_v2" -I"$deps/include" \
-    src/receiver/airplay.c "$lib"/*.c "$lib"/{llhttp,playfair,fairplay_v2,mdnsd}/*.c \
+    -I"$lib" -I"$lib/llhttp" -I"$lib/playfair" -I"$lib/fairplay_v2" -I"$deps/include" -I"$ffmpeg" \
+    src/receiver/airplay.c src/receiver/audio_output.c "$lib"/*.c "$lib"/{llhttp,playfair,fairplay_v2,mdnsd}/*.c \
     "$deps/lib/libplist-2.0.a" "$deps/lib/libcrypto.a" \
-    -lpthread -liphlpapi -lws2_32 -lcrypt32 -ladvapi32 -luser32 -lshell32 -lbcrypt \
+    "$ffmpeg/libavcodec/libavcodec.a" "$ffmpeg/libswresample/libswresample.a" "$ffmpeg/libavutil/libavutil.a" \
+    -lpthread -liphlpapi -lws2_32 -lcrypt32 -ladvapi32 -luser32 -lshell32 -lbcrypt -lwinmm \
     -o "$out/AirPlay.exe"

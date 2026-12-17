@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "raop.h"
+#include "audio_output.h"
 
 static FILE *channel;
 static CRITICAL_SECTION writer;
@@ -64,9 +65,19 @@ static void mirror(void *ctx, bool running) { if (!running) stop(ctx); }
 static void pause_video(void *ctx) { emit('B', NULL, 0); }
 static void resume_video(void *ctx) { emit('R', NULL, 0); }
 
-// The viewer consumes the screen stream only. AirPlay still negotiates audio.
-static void audio(void *ctx, raop_ntp_t *clock, audio_decode_struct *data) {}
-static void audio_format(void *ctx, unsigned char *ct, unsigned short *spf, bool *screen, bool *media, uint64_t *format) {}
+static void audio(void *ctx, raop_ntp_t *clock, audio_decode_struct *data) {
+    activity(ctx);
+    if (!InterlockedCompareExchange(&finished, 0, 0)) {
+        audio_output_play(data->ct, data->data, data->data_len);
+    }
+}
+
+static void audio_format(void *ctx, unsigned char *ct, unsigned short *spf, bool *screen, bool *media, uint64_t *format) {
+    audio_output_format(*ct, *spf);
+}
+
+static void audio_flush(void *ctx) { audio_output_flush(); }
+static void set_volume(void *ctx, float decibels) { audio_output_volume(decibels); }
 static double volume(void *ctx) { return 0; }
 
 static void log_error(void *ctx, int level, const char *text) {
@@ -92,8 +103,10 @@ int main(void) {
     _setmode(_fileno(channel), _O_BINARY);
 
     ntp_global_init();
+    audio_output_init();
     raop_callbacks_t callbacks = {
         .audio_process = audio, .audio_get_format = audio_format, .audio_set_client_volume = volume,
+        .audio_set_volume = set_volume, .audio_flush = audio_flush,
         .video_process = video, .video_set_codec_and_size = configure, .video_reset = end_video,
         .video_pause = pause_video, .video_resume = resume_video, .mirror_video_running = mirror,
         .conn_feedback = activity, .conn_reset = reset, .report_client_request = client,
@@ -134,6 +147,7 @@ int main(void) {
     dnssd_unregister_raop(services);
     dnssd_unregister_airplay(services);
     raop_destroy(server);
+    audio_output_close();
     dnssd_destroy(services);
     return 0;
 }

@@ -39,8 +39,11 @@ with ZipFile(components.with_suffix(".partial"), "w", ZIP_DEFLATED, strict_times
             if notice.is_file():
                 sources.write(notice, f"rust/{crate['name']}-{crate['version']}/{notice.relative_to(root)}")
     for path in sorted(Path("src/receiver").glob("*")):
-        if path.suffix in (".c", ".sh", ".patch"):
+        if path.suffix in (".c", ".h", ".sh", ".patch"):
             sources.write(path)
+    ffmpeg = cache / "ffmpeg-8.1.2"
+    sources.write(cache / "ffmpeg-8.1.2.tar.xz", "FFmpeg/ffmpeg-8.1.2.tar.xz")
+    sources.write(ffmpeg / "COPYING.LGPLv2.1", "FFmpeg/COPYING.LGPLv2.1")
     for filename, name in (("ux.tar.gz", "UxPlay"), ("plist.tgz", "libplist")):
         sources.write(cache / filename, name + ".tar.gz")
         with archive(cache / filename) as dep:
