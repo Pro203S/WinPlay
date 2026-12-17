@@ -37,6 +37,8 @@ struct WinPlay {
     port: u16,
     device: String,
     picture: Option<Picture>,
+    fullscreen_on_connect: bool,
+    fullscreen_exit_visible: bool,
     menu: bool,
     frames: u32,
     fps: u32,
@@ -76,6 +78,8 @@ impl WinPlay {
             port: 0,
             device: String::new(),
             picture: None,
+            fullscreen_on_connect: true,
+            fullscreen_exit_visible: false,
             menu: false,
             frames: 0,
             fps: 0,
@@ -96,6 +100,7 @@ impl WinPlay {
             }
         }
         if phase == Phase::Starting {
+            self.fullscreen_on_connect = true;
             self.port = 0;
             self.device.clear();
         }
@@ -136,6 +141,9 @@ impl WinPlay {
                 Event::Picture(frame) => {
                     if self.phase != Phase::Live {
                         self.transition(Phase::Live, window);
+                        if std::mem::take(&mut self.fullscreen_on_connect) && !window.is_fullscreen() {
+                            window.toggle_fullscreen();
+                        }
                         self.last_sample = Instant::now();
                         self.frames = 0;
                         self.fps = 0;
@@ -157,6 +165,11 @@ impl WinPlay {
         // GPUI can only leave fullscreen once the tray window is visible again.
         if self.phase != Phase::Live && window.is_fullscreen() && tray::is_visible(window) {
             window.toggle_fullscreen();
+        }
+        let exit_visible = self.phase == Phase::Live && window.is_fullscreen() && tray::is_visible(window) && ui::cursor_near_fullscreen_exit(window);
+        if self.fullscreen_exit_visible != exit_visible {
+            self.fullscreen_exit_visible = exit_visible;
+            cx.notify();
         }
         self.phase == Phase::Live
     }
@@ -211,6 +224,13 @@ impl WinPlay {
         if restart {
             self.restart(window, cx);
         }
+    }
+
+    fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.tray && matches!(self.phase, Phase::Connecting | Phase::Pairing(_) | Phase::Live | Phase::Paused) {
+            self.restart(window, cx);
+        }
+        unsafe { PostMessageW(ui::titlebar::hwnd(window), WM_CLOSE, 0, 0); }
     }
 
     fn toggle_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {

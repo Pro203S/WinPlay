@@ -6,9 +6,25 @@ use gpui::{prelude::*, *};
 use motion::{Feedback, fade_in, reveal};
 use std::borrow::Cow;
 use std::time::Duration;
+use windows_sys::Win32::{Foundation::POINT, Graphics::Gdi::ScreenToClient, UI::WindowsAndMessaging::GetCursorPos};
 
 const SCALE: f32 = 1.25;
 const SPIN_PERIOD: Duration = Duration::from_millis(1800);
+const EXIT_INSET: f32 = 10.;
+const EXIT_SIZE: f32 = 25.;
+
+pub(crate) fn cursor_near_fullscreen_exit(window: &Window) -> bool {
+    let mut cursor = POINT::default();
+    if unsafe { GetCursorPos(&mut cursor) == 0 || ScreenToClient(titlebar::hwnd(window), &mut cursor) == 0 } {
+        return false;
+    }
+    let scale = window.scale_factor();
+    let position = point(px(cursor.x as f32 / scale), px(cursor.y as f32 / scale));
+    let center = scaled(EXIT_INSET + EXIT_SIZE / 2.);
+    let dx = f32::from(position.x - center);
+    let dy = f32::from(position.y - center);
+    Bounds::new(point(px(0.), px(0.)), window.viewport_size()).contains(&position) && dx * dx + dy * dy <= 100. * 100.
+}
 
 pub(crate) fn scaled(value: f32) -> Pixels {
     px(value * SCALE)
@@ -193,17 +209,6 @@ impl WinPlay {
                 }
                 cx.notify();
             }));
-        let action = if fullscreen { "back" } else { "stop" };
-        let image = img(ImageSource::Resource(Resource::Embedded(action.into()))).size(scaled(25.));
-        let exit = div().id("exit").absolute().occlude().left(scaled(10.)).top(scaled(10.)).size(scaled(25.)).child(fade_in(div().child(image), action))
-            .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |app, _, window, cx| {
-                if fullscreen {
-                    window.toggle_fullscreen();
-                } else {
-                    app.restart(window, cx);
-                }
-            }));
         if let Some(((), opacity)) = reveal("video-menu", self.menu.then_some(()), window, cx) {
             let toggle = button(if fullscreen { "Exit full screen" } else { "Full screen" }).on_click(cx.listener(|app, _, window, cx| app.toggle_fullscreen(window, cx)));
             let cancel = button("Cancel").on_click(cx.listener(|app, _, _, cx| {
@@ -215,7 +220,33 @@ impl WinPlay {
             let panel = panel.when(!self.menu, |panel| panel.child(div().absolute().inset_0().occlude()));
             stage = stage.child(column(0.).absolute().inset_0().opacity(opacity).child(panel));
         }
-        stage.child(Feedback::opacity(exit, 0.8))
+        let visible = !fullscreen || self.fullscreen_exit_visible;
+        let opacity = if fullscreen {
+            reveal("fullscreen-exit", visible.then_some(()), window, cx).map(|(_, opacity)| opacity)
+        } else {
+            Some(1.)
+        };
+        if let Some(opacity) = opacity {
+            let action = if fullscreen { "back" } else { "stop" };
+            let image = img(ImageSource::Resource(Resource::Embedded(action.into()))).size(scaled(EXIT_SIZE));
+            let exit = div().absolute().left(scaled(EXIT_INSET)).top(scaled(EXIT_INSET)).size(scaled(EXIT_SIZE)).opacity(opacity);
+            if visible {
+                let image = if fullscreen { image.into_any_element() } else { fade_in(div().child(image), action).into_any_element() };
+                let button = div().id("exit").size_full().occlude().child(image)
+                    .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |app, _, window, cx| {
+                        if fullscreen {
+                            app.toggle_fullscreen(window, cx);
+                        } else {
+                            app.restart(window, cx);
+                        }
+                    }));
+                stage = stage.child(exit.child(Feedback::opacity(button, 0.8)));
+            } else {
+                stage = stage.child(exit.child(image));
+            }
+        }
+        stage
     }
 }
 

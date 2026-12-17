@@ -12,7 +12,7 @@ const GAP: f32 = 7.;
 pub(super) fn bar(cx: &mut Context<WinPlay>) -> Div {
     let dot = |id, color| Feedback::opacity(div().id(id).size(scaled(DIAMETER)).rounded_full().bg(rgb(color)), 0.78);
     div().flex().items_center().w_full().h(scaled(HEIGHT)).flex_none().pl(scaled(LEFT)).gap(scaled(GAP))
-        .child(dot("close", 0xff3535).on_click(|_, window, _| unsafe { PostMessageW(hwnd(window), WM_CLOSE, 0, 0); }))
+        .child(dot("close", 0xff3535).on_click(cx.listener(|app, _, window, cx| app.close_window(window, cx))))
         .child(dot("minimize", 0xffcc00).on_click(|_, window, _| unsafe { PostMessageW(hwnd(window), WM_SYSCOMMAND, SC_MINIMIZE as WPARAM, 0); }))
         .child(dot("maximize", 0x77ff00).on_click(cx.listener(|app, _, window, cx| {
             if app.phase == Phase::Live {

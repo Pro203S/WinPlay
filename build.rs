@@ -17,7 +17,32 @@ fn main() {
     }
     let icon = out.join("WinPlay.ico");
     IcoEncoder::new(fs::File::create(&icon).unwrap()).encode_images(&icons).unwrap();
+    let version = env!("CARGO_PKG_VERSION");
+    let version_parts = format!("{},{},{},0", env!("CARGO_PKG_VERSION_MAJOR"), env!("CARGO_PKG_VERSION_MINOR"), env!("CARGO_PKG_VERSION_PATCH"));
+    let icon_path = icon.to_string_lossy().replace('\\', "/");
     let rc = out.join("WinPlay.rc");
-    fs::write(&rc, format!("1 ICON \"{}\"\n", icon.to_string_lossy().replace('\\', "/"))).unwrap();
+    fs::write(&rc, format!(r#"
+1 ICON "{icon_path}"
+1 VERSIONINFO
+FILEVERSION {version_parts}
+PRODUCTVERSION {version_parts}
+FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "WinPlay\0"
+            VALUE "FileVersion", "{version}\0"
+            VALUE "ProductName", "WinPlay\0"
+            VALUE "ProductVersion", "{version}\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
+"#)).unwrap();
     embed_resource::compile(rc, embed_resource::NONE).manifest_required().unwrap();
 }

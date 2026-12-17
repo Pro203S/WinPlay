@@ -72,8 +72,9 @@ pub fn is_visible(window: &Window) -> bool {
 }
 
 pub fn show_if_hidden(window: &Window) {
-    if !is_visible(window) {
-        restore(hwnd(window));
+    let handle = hwnd(window);
+    if !is_visible(window) || unsafe { IsIconic(handle) != 0 } {
+        restore(handle);
     }
 }
 
